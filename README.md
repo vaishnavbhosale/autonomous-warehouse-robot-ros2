@@ -10,7 +10,7 @@ An end-to-end autonomous warehouse mobile robot simulation built with **ROS 2**,
 
 ## Package Structure
 
-warehouse_ws/
+```warehouse_ws/
 ├── README.md
 ├── .gitignore
 └── src/
@@ -43,7 +43,7 @@ warehouse_ws/
             ├── heartbeat_node.cpp
             ├── mission_manager_node.cpp
             └── launch/
-                └── mission.launch.xml
+                └── mission.launch.xml```
 
 * `warehouse_description` — Robot URDF/Xacro model and sensor definitions.
 * `warehouse_gazebo` — Gazebo Harmonic warehouse world, saved map (`warehouse_map.yaml`), and `sim.launch.xml` bridge setup.
