@@ -1,0 +1,4 @@
+<launch>
+  <node pkg="warehouse_mission" exec="heartbeat_node" name="heartbeat_node" output="screen" />
+  <node pkg="warehouse_mission" exec="battery_monitor_node" name="battery_monitor_node" output="screen" />
+</launch>

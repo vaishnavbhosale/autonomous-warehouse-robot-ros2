@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.20)
+project(warehouse_gazebo)
+
+find_package(ament_cmake REQUIRED)
+
+install(DIRECTORY
+  launch
+  worlds
+  config
+  maps
+  DESTINATION share/${PROJECT_NAME}
+)
+
+ament_package()
