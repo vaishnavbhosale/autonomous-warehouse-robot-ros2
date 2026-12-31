@@ -1,92 +1,96 @@
-Here is the complete, clean `README.md` with the directory tree and all code fences properly closed—ready to select-all, paste into VS Code, save (`Ctrl + S`), and push:
+# Autonomous Warehouse Delivery Robot
 
-```markdown
-# Autonomous Warehouse Delivery Robot (ROS 2 + Gazebo Harmonic + C++)
+A simulated differential-drive robot that drives a waypoint delivery route in a warehouse and returns to its dock when the battery is low. Built with ROS 2, Nav2, Gazebo and C++.
 
-An end-to-end autonomous warehouse mobile robot simulation built with **ROS 2**, **Gazebo Harmonic**, **Nav2**, and **C++ (`rclcpp`)**. The robot maps and localizes inside a custom warehouse world, navigates a multi-waypoint delivery route, and executes a live **low-battery safety interrupt** to cancel its mission and return to the charging dock.
+<!-- Add a demo GIF here: ![Demo](docs/demo.gif) -->
 
 ## Features
-* **Single-Command Bringup:** `full_warehouse.launch.xml` launches Gazebo Harmonic, Nav2 (`bringup_launch.py`), RViz2 with a saved layout (`warehouse.rviz`), automatic AMCL `/initialpose` publishing, and the C++ `mission_manager_node`.
-* **Autonomous Multi-Waypoint Navigation (C++):** Uses `nav2_msgs::action::NavigateToPose` to drive a 3-waypoint warehouse loop (`Pickup -> Drop-off -> Home`).
-* **Low-Battery Safety Interrupt:** Subscribes to `/battery_state` (`std_msgs/msg/Float32`). When battery drops to `<= 20%`, the robot cancels its active goal, waits 500 ms for Nav2 to clear the previous goal cleanly, and returns to the Home charging dock `(-5.6, 17.2)`.
-* **SLAM & Localization:** Pre-mapped warehouse (`warehouse_map.yaml`) with `map_server` and `amcl` localization.
 
-## Package Structure
-```text
-warehouse_ws/
-├── README.md
-├── .gitignore
-└── src/
-    ├── warehouse_description/
-    │   └── urdf/
-    │       └── warehouse_bot.urdf.xacro
-    ├── warehouse_gazebo/
-    │   ├── CMakeLists.txt
-    │   ├── package.xml
-    │   ├── include/
-    │   │   └── sin.launch.xml
-    │   ├── launch/
-    │   │   └── sim.launch.xml
-    │   ├── maps/
-    │   │   ├── warehouse_map.pgm
-    │   │   └── warehouse_map.yaml
-    │   ├── rviz/
-    │   │   └── warehouse.rviz
-    │   └── worlds/
-    │       └── warehouse.sdf
-    └── warehouse_mission/
-        ├── CMakeLists.txt
-        ├── package.xml
-        ├── launch/
-        │   └── full_warehouse.launch.xml
-        ├── rviz/
-        │   └── warehouse.rviz
-        └── src/
-            ├── battery_monitor_node.cpp
-            ├── heartbeat_node.cpp
-            ├── mission_manager_node.cpp
-            └── launch/
-                └── mission.launch.xml
+- **Waypoint missions:** a C++ node sends three goals in sequence through Nav2’s `NavigateToPose` action.
+- **Low-battery interrupt:** at 20% or below, the active goal is cancelled and the robot heads back to the dock.
+- **Localization on a saved map:** `map_server` and AMCL.
+- **Custom simulation:** URDF/Xacro robot with 2D LiDAR and IMU in a warehouse world.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    B["/battery_state"] --> M[mission_manager_node]
+    M -->|NavigateToPose| N[Nav2 + AMCL]
+    N -->|/cmd_vel| R[ros_gz_bridge]
+    R --> G[Gazebo]
+    G -->|/scan, /odom, /tf| R
+    R --> N
 ```
 
-* `warehouse_description` — Robot URDF/Xacro model and sensor definitions.
-* `warehouse_gazebo` — Gazebo Harmonic warehouse world, saved map (`warehouse_map.yaml`), and `sim.launch.xml` bridge setup.
-* `warehouse_mission` — C++ `mission_manager_node`, `battery_monitor_node`, `heartbeat_node`, `full_warehouse.launch.xml`, and `warehouse.rviz`.
+| Package | Contents |
+|---|---|
+| `warehouse_description` | Robot model and sensors |
+| `warehouse_gazebo` | World, saved map, simulation launch and topic bridge |
+| `warehouse_mission` | Mission manager, battery nodes, full launch and RViz layout |
 
-## Build & Run
+## Requirements
+
+- Ubuntu `<your version>`
+- ROS 2 `<your distro>`
+- Gazebo `<your version>`
+- Nav2, `ros_gz`, `xacro`, `robot_state_publisher`, RViz2
+
+## Build and run
 
 ```bash
-cd ~/warehouse_ws
+mkdir -p ~/warehouse_ws && cd ~/warehouse_ws
+git clone https://github.com/vaishnavbhosale/autonomous-warehouse-robot-ros2.git .
+sudo apt install ros-$ROS_DISTRO-nav2-bringup ros-$ROS_DISTRO-ros-gz \
+  ros-$ROS_DISTRO-xacro ros-$ROS_DISTRO-robot-state-publisher ros-$ROS_DISTRO-rviz2
 colcon build --symlink-install
 source install/setup.bash
 ros2 launch warehouse_mission full_warehouse.launch.xml
-
 ```
 
-### Simulate Low-Battery Return-to-Dock
+The mission starts about 12 seconds after launch.
 
-While the robot is navigating between waypoints, open a second terminal and run:
+## Test the low-battery interrupt
+
+While the robot is driving, in a second terminal:
 
 ```bash
+source ~/warehouse_ws/install/setup.bash
 ros2 topic pub --once /battery_state std_msgs/msg/Float32 "{data: 15.0}"
-
 ```
 
-The robot cancels its active delivery route and autonomously navigates back to the Home charging dock `(-5.6, 17.2)`.
+Or simulate a gradual drain (2.5% per second):
 
-## Key Debugging & Fixes
-
-* **ROS 2 Lyrical `/cmd_vel` Message Mismatch:** Resolved a type mismatch where Nav2 published `geometry_msgs/msg/TwistStamped` while `ros_gz_bridge` expected `geometry_msgs/msg/Twist` by updating the bridge mapping in `warehouse_gazebo/launch/sim.launch.xml`.
-* **Goal Cancellation Race Condition:** Added a 500 ms one-shot wall timer between `async_cancel_all_goals()` and dispatching the return-to-dock goal so Nav2 finishes canceling the active delivery goal before accepting the Home goal.
-* **RViz Config Persistence:** Configured `install(DIRECTORY launch rviz DESTINATION share/${PROJECT_NAME})` in `CMakeLists.txt` with `--symlink-install` so RViz always loads the live `warehouse.rviz` layout.
-* **AMCL Initial Pose & Namespace Alignment:** Resolved `Frame [map] does not exist` and `No map received` issues by running RViz2 in the root namespace and auto-publishing `/initialpose` from the master launch file.
-
-## Tech Stack
-
-* ROS 2 (Lyrical), `rclcpp`, `rclcpp_action`, `nav2_msgs`, `std_msgs`
-* Nav2 (`map_server`, `amcl`, `planner_server`, `controller_server`, `bt_navigator`)
-* Gazebo Harmonic & `ros_gz_bridge`
-* RViz2, C++17, CMake (`ament_cmake`), Ubuntu 24.04
-
+```bash
+ros2 run warehouse_mission heartbeat_node
 ```
+
+## Route
+
+| Step | Position (x, y) in `map` |
+|---|---|
+| Start / dock | (-5.6, 17.2) |
+| Waypoint 1 | (-5.6, 17.2) |
+| Waypoint 2 | (-8.5, 16.0) |
+| Waypoint 3 | (-6.0, 14.0) |
+
+## Problems solved
+
+- **`/cmd_vel` type mismatch:** Nav2 published `TwistStamped`, so the bridge mapping was updated to match.
+- **Goal cancellation timing:** added a 500 ms delay between cancelling and sending the dock goal.
+- **AMCL initial pose:** published automatically from the launch file.
+
+## Known limitations
+
+- Simulation only; battery level is a simulated percentage.
+- Startup relies on fixed delays.
+- A failed waypoint stops the mission.
+- The IMU is simulated but not yet fused with odometry.
+
+## Roadmap
+
+- [ ] Event-based cancellation and startup checks
+- [ ] Waypoints loaded from a YAML file
+- [ ] Retry and recovery for failed goals
+- [ ] IMU and odometry fusion with `robot_localization`
+- [ ] Automated tests and CI
