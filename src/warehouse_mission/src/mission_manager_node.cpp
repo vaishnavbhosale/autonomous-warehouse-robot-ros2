@@ -38,7 +38,7 @@ public:
   {
     if (msg->data <= 20.0f && !returning_home_) {
       returning_home_ = true;
-      if (work_timer_) {  // NEW: stop loading or delivering
+      if (work_timer_) {
         work_timer_->cancel();
       }
       RCLCPP_WARN(
@@ -58,7 +58,7 @@ public:
     if (msg->data >= 80.0f && docked_) {
       docked_ = false;
       returning_home_ = false;
-      if (current_index_ < waypoints_.size()) {
+      if (current_index_ < waypoints_.size() && !failed_) {  // NEW
         RCLCPP_INFO(this->get_logger(), "Charged. Going back to work.");
         timer_->reset();
       }
@@ -130,8 +130,8 @@ public:
     auto options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
 
     options.goal_response_callback = [this](GoalHandleNav::SharedPtr handle) {
-      if (!handle) {
-        timer_->reset();
+      if (!handle && !returning_home_) {  // NEW
+        handle_failure();
       }
     };
 
@@ -151,18 +151,19 @@ public:
       if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
         RCLCPP_INFO(
           this->get_logger(), "Reached waypoint %zu!", current_index_ + 1);
-        do_work();  // NEW
+        tries_ = 0;  // NEW
+        do_work();
       } else {
         RCLCPP_WARN(
           this->get_logger(), "Waypoint %zu failed or was canceled.", current_index_ + 1);
-        timer_->reset();
+        handle_failure();  // NEW
       }
     };
 
     client_->async_send_goal(goal_msg, options);
   }
 
-  void do_work()  // NEW: pretend to load or deliver for 5 seconds
+  void do_work()
   {
     RCLCPP_INFO(
       this->get_logger(),
@@ -183,16 +184,36 @@ public:
       });
   }
 
+  void handle_failure()  // NEW: give up after 3 tries
+  {
+    tries_++;
+    if (tries_ < 3) {
+      timer_->reset();
+      return;
+    }
+    RCLCPP_ERROR(this->get_logger(), "I cannot reach this place. Going home.");
+    failed_ = true;
+    returning_home_ = true;
+    home_timer_ = this->create_wall_timer(
+      std::chrono::milliseconds(500),
+      [this]() {
+        home_timer_->cancel();
+        send_home_goal();
+      });
+  }
+
 private:
   rclcpp_action::Client<NavigateToPose>::SharedPtr client_;
   rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr battery_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr home_timer_;
-  rclcpp::TimerBase::SharedPtr work_timer_;  // NEW
+  rclcpp::TimerBase::SharedPtr work_timer_;
   std::vector<std::pair<double, double>> waypoints_;
   size_t current_index_ = 0;
   bool returning_home_ = false;
   bool docked_ = false;
+  int tries_ = 0;        // NEW
+  bool failed_ = false;  // NEW
 };
 
 int main(int argc, char ** argv)
