@@ -9,9 +9,11 @@ A simulated robot that visits points in a warehouse, returns to its dock when th
 - **Waypoint missions** using Nav2’s `NavigateToPose` action.
 - **Low-battery return:** at 20% or below, the robot leaves its route and drives to the dock.
 - **Resume after charging:** at 80% or above, it continues from the unfinished waypoint.
+- **Simulated pickup and delivery:** waits 5 seconds to load and deliver (nothing is physically carried).
 - **Retry:** if Nav2 is not ready, or a goal is rejected or fails, it tries again.
 - **Configurable route:** waypoints are loaded from a YAML file.
 - **Custom simulation:** URDF/Xacro robot with 2D LiDAR and IMU.
+
 
 ## How it works
 

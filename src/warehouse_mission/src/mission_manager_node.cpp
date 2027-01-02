@@ -38,6 +38,9 @@ public:
   {
     if (msg->data <= 20.0f && !returning_home_) {
       returning_home_ = true;
+      if (work_timer_) {  // NEW: stop loading or delivering
+        work_timer_->cancel();
+      }
       RCLCPP_WARN(
         this->get_logger(),
         "LOW BATTERY (%.1f%%)! Aborting route and returning to Home dock!",
@@ -64,7 +67,7 @@ public:
 
   void send_home_goal()
   {
-    if (!client_->action_server_is_ready()) {  // NEW
+    if (!client_->action_server_is_ready()) {
       home_timer_->reset();
       return;
     }
@@ -78,7 +81,7 @@ public:
 
     auto options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
 
-    options.goal_response_callback = [this](GoalHandleNav::SharedPtr handle) {  // NEW
+    options.goal_response_callback = [this](GoalHandleNav::SharedPtr handle) {
       if (!handle) {
         home_timer_->reset();
       }
@@ -90,7 +93,7 @@ public:
         docked_ = true;
       } else {
         RCLCPP_WARN(this->get_logger(), "Could not reach dock. Trying again.");
-        home_timer_->reset();  // NEW
+        home_timer_->reset();
       }
     };
 
@@ -148,13 +151,7 @@ public:
       if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
         RCLCPP_INFO(
           this->get_logger(), "Reached waypoint %zu!", current_index_ + 1);
-
-        current_index_++;
-        if (current_index_ < waypoints_.size()) {
-          send_goal();
-        } else {
-          RCLCPP_INFO(this->get_logger(), "Mission complete! All waypoints reached.");
-        }
+        do_work();  // NEW
       } else {
         RCLCPP_WARN(
           this->get_logger(), "Waypoint %zu failed or was canceled.", current_index_ + 1);
@@ -165,11 +162,33 @@ public:
     client_->async_send_goal(goal_msg, options);
   }
 
+  void do_work()  // NEW: pretend to load or deliver for 5 seconds
+  {
+    RCLCPP_INFO(
+      this->get_logger(),
+      current_index_ == 0 ? "Loading package..." : "Delivering package...");
+
+    work_timer_ = this->create_wall_timer(
+      std::chrono::seconds(5),
+      [this]() {
+        work_timer_->cancel();
+        RCLCPP_INFO(this->get_logger(), current_index_ == 0 ? "Loaded!" : "Delivered!");
+
+        current_index_++;
+        if (current_index_ < waypoints_.size()) {
+          send_goal();
+        } else {
+          RCLCPP_INFO(this->get_logger(), "Mission complete!");
+        }
+      });
+  }
+
 private:
   rclcpp_action::Client<NavigateToPose>::SharedPtr client_;
   rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr battery_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr home_timer_;
+  rclcpp::TimerBase::SharedPtr work_timer_;  // NEW
   std::vector<std::pair<double, double>> waypoints_;
   size_t current_index_ = 0;
   bool returning_home_ = false;
