@@ -1,21 +1,24 @@
-# Autonomous Warehouse Delivery Robot
+# Autonomous Warehouse Robot (ROS 2)
 
-A simulated differential-drive robot that drives a waypoint delivery route in a warehouse and returns to its dock when the battery is low. Built with ROS 2, Nav2, Gazebo and C++.
+A simulated robot that visits points in a warehouse, returns to its dock when the battery is low, and resumes its route after charging. Built with ROS 2, Nav2, Gazebo and C++.
 
-<!-- Add a demo GIF here: ![Demo](docs/demo.gif) -->
+<!-- Add your demo here: ![Demo](docs/demo.gif) -->
 
 ## Features
 
-- **Waypoint missions:** a C++ node sends three goals in sequence through Nav2’s `NavigateToPose` action.
-- **Low-battery interrupt:** at 20% or below, the active goal is cancelled and the robot heads back to the dock.
-- **Localization on a saved map:** `map_server` and AMCL.
-- **Custom simulation:** URDF/Xacro robot with 2D LiDAR and IMU in a warehouse world.
+- **Waypoint missions** using Nav2’s `NavigateToPose` action.
+- **Low-battery return:** at 20% or below, the robot leaves its route and drives to the dock.
+- **Resume after charging:** at 80% or above, it continues from the unfinished waypoint.
+- **Retry:** if Nav2 is not ready, or a goal is rejected or fails, it tries again.
+- **Configurable route:** waypoints are loaded from a YAML file.
+- **Custom simulation:** URDF/Xacro robot with 2D LiDAR and IMU.
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart TD
     B["/battery_state"] --> M[mission_manager_node]
+    Y[waypoints.yaml] --> M
     M -->|NavigateToPose| N[Nav2 + AMCL]
     N -->|/cmd_vel| R[ros_gz_bridge]
     R --> G[Gazebo]
@@ -26,14 +29,14 @@ flowchart TD
 | Package | Contents |
 |---|---|
 | `warehouse_description` | Robot model and sensors |
-| `warehouse_gazebo` | World, saved map, simulation launch and topic bridge |
-| `warehouse_mission` | Mission manager, battery nodes, full launch and RViz layout |
+| `warehouse_gazebo` | World, map, simulation launch, topic bridge |
+| `warehouse_mission` | Mission manager, battery nodes, launch, waypoints |
 
 ## Requirements
 
 - Ubuntu 24.04
-- ROS 2 Lyrical (on 24.04 this is not the primary platform, so expect to build from source)
-- Gazebo Harmonic (Lyrical’s default pairing is Jetty, so `ros_gz` must be built against Harmonic)
+- ROS 2 Lyrical (built from source on 24.04)
+- Gazebo Harmonic (`ros_gz` built against Harmonic)
 - Nav2, `ros_gz`, `xacro`, `robot_state_publisher`, RViz2
 
 ## Build and run
@@ -41,55 +44,44 @@ flowchart TD
 ```bash
 mkdir -p ~/warehouse_ws && cd ~/warehouse_ws
 git clone https://github.com/vaishnavbhosale/autonomous-warehouse-robot-ros2.git .
-# Source your ROS 2 Lyrical workspace (with Nav2 and ros_gz) first
-colcon build --symlink-install
+# Source your ROS 2 workspace first
+colcon build
 source install/setup.bash
 ros2 launch warehouse_mission full_warehouse.launch.xml
 ```
 
-The mission starts about 12 seconds after launch.
+## Test low battery and resume
 
-## Test the low-battery interrupt
-
-While the robot is driving, in a second terminal:
+While the robot is driving, in a second terminal (after sourcing):
 
 ```bash
-source ~/warehouse_ws/install/setup.bash
 ros2 topic pub --once /battery_state std_msgs/msg/Float32 "{data: 15.0}"
 ```
 
-Or simulate a gradual drain (2.5% per second):
+After it reaches the dock:
 
 ```bash
-ros2 run warehouse_mission heartbeat_node
+ros2 topic pub --once /battery_state std_msgs/msg/Float32 "{data: 90.0}"
 ```
 
-## Route
+`heartbeat_node` only drains the battery, so do not run it during this test.
 
-| Step | Position (x, y) in `map` |
-|---|---|
-| Start / dock | (-5.6, 17.2) |
-| Waypoint 1 | (-5.6, 17.2) |
-| Waypoint 2 | (-8.5, 16.0) |
-| Waypoint 3 | (-6.0, 14.0) |
+## Change the route
 
-## Problems solved
-
-- **`/cmd_vel` type mismatch:** Nav2 published `TwistStamped`, so the bridge mapping was updated to match.
-- **Goal cancellation timing:** added a 500 ms delay between cancelling and sending the dock goal.
-- **AMCL initial pose:** published automatically from the launch file.
+Edit `src/warehouse_mission/config/waypoints.yaml`, then build again.
 
 ## Known limitations
 
-- Simulation only; battery level is a simulated percentage.
-- Startup relies on fixed delays.
-- A failed waypoint stops the mission.
-- The IMU is simulated but not yet fused with odometry.
+- Simulation only; battery and charging are simulated.
+- The robot does not pick up or carry objects.
+- Retries have no limit.
+- The dock position is written in the code.
+- The initial pose is still sent after a fixed 8 second delay.
+- The IMU is not yet fused with odometry.
 
 ## Roadmap
 
-- [ ] Event-based cancellation and startup checks
-- [ ] Waypoints loaded from a YAML file
-- [ ] Retry and recovery for failed goals
+- [ ] Retry limit
+- [ ] Dock position in YAML
 - [ ] IMU and odometry fusion with `robot_localization`
-- [ ] Automated tests and CI
+- [ ] Automated tests

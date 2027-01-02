@@ -15,12 +15,12 @@ public:
 
   MissionManagerNode() : Node("mission_manager_node")
   {
-    // Warehouse route: Pickup -> Drop-off -> Home
-    waypoints_ = {
-      {-5.6, 17.2},
-      {-8.5, 16.0},
-      {-6.0, 14.0}
-    };
+    auto xs = declare_parameter<std::vector<double>>("waypoints_x", {-8.5, -6.0});
+    auto ys = declare_parameter<std::vector<double>>("waypoints_y", {16.0, 14.0});
+
+    for (size_t i = 0; i < xs.size() && i < ys.size(); i++) {
+      waypoints_.push_back({xs[i], ys[i]});
+    }
 
     client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
 
@@ -51,10 +51,24 @@ public:
           send_home_goal();
         });
     }
+
+    if (msg->data >= 80.0f && docked_) {
+      docked_ = false;
+      returning_home_ = false;
+      if (current_index_ < waypoints_.size()) {
+        RCLCPP_INFO(this->get_logger(), "Charged. Going back to work.");
+        timer_->reset();
+      }
+    }
   }
 
   void send_home_goal()
   {
+    if (!client_->action_server_is_ready()) {  // NEW
+      home_timer_->reset();
+      return;
+    }
+
     auto goal_msg = NavigateToPose::Goal();
     goal_msg.pose.header.frame_id = "map";
     goal_msg.pose.header.stamp = this->now();
@@ -63,11 +77,20 @@ public:
     goal_msg.pose.pose.orientation.w = 1.0;
 
     auto options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
+
+    options.goal_response_callback = [this](GoalHandleNav::SharedPtr handle) {  // NEW
+      if (!handle) {
+        home_timer_->reset();
+      }
+    };
+
     options.result_callback = [this](const GoalHandleNav::WrappedResult & result) {
       if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
         RCLCPP_INFO(this->get_logger(), "Reached Home charging dock safely!");
+        docked_ = true;
       } else {
-        RCLCPP_WARN(this->get_logger(), "Return-to-dock goal failed or was canceled.");
+        RCLCPP_WARN(this->get_logger(), "Could not reach dock. Trying again.");
+        home_timer_->reset();  // NEW
       }
     };
 
@@ -76,16 +99,17 @@ public:
 
   void send_goal()
   {
-    timer_->cancel();
-
     if (returning_home_) {
+      timer_->cancel();
       return;
     }
 
-    if (!client_->wait_for_action_server(std::chrono::seconds(5))) {
-      RCLCPP_ERROR(this->get_logger(), "Nav2 action server not available!");
+    if (!client_->action_server_is_ready()) {
+      RCLCPP_INFO(this->get_logger(), "Waiting for Nav2...");
+      timer_->reset();
       return;
     }
+    timer_->cancel();
 
     auto [x, y] = waypoints_[current_index_];
 
@@ -101,6 +125,12 @@ public:
       current_index_ + 1, waypoints_.size(), x, y);
 
     auto options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
+
+    options.goal_response_callback = [this](GoalHandleNav::SharedPtr handle) {
+      if (!handle) {
+        timer_->reset();
+      }
+    };
 
     options.feedback_callback = [this](
       GoalHandleNav::SharedPtr,
@@ -128,6 +158,7 @@ public:
       } else {
         RCLCPP_WARN(
           this->get_logger(), "Waypoint %zu failed or was canceled.", current_index_ + 1);
+        timer_->reset();
       }
     };
 
@@ -142,6 +173,7 @@ private:
   std::vector<std::pair<double, double>> waypoints_;
   size_t current_index_ = 0;
   bool returning_home_ = false;
+  bool docked_ = false;
 };
 
 int main(int argc, char ** argv)

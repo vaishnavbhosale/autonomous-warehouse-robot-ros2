@@ -1,0 +1,4 @@
+mission_manager_node:
+  ros__parameters:
+    waypoints_x: [-8.5, -6.0]
+    waypoints_y: [16.0, 14.0]

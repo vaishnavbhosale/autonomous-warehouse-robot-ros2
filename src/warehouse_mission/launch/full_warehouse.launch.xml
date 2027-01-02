@@ -1,26 +1,22 @@
 <launch>
-  <!-- 1. Start Gazebo + Robot + Sensors -->
   <include file="$(find-pkg-share warehouse_gazebo)/launch/sim.launch.xml" />
 
-  <!-- 2. Start Nav2 with your saved warehouse map -->
   <include file="$(find-pkg-share nav2_bringup)/launch/bringup_launch.py">
     <arg name="use_sim_time" value="true" />
     <arg name="map" value="$(find-pkg-share warehouse_gazebo)/maps/warehouse_map.yaml" />
   </include>
 
-  <!-- 3. Start RViz2 with your saved warehouse map layout -->
   <node pkg="rviz2" exec="rviz2" name="rviz2" output="screen"
         args="-d $(find-pkg-share warehouse_mission)/rviz/warehouse.rviz">
     <param name="use_sim_time" value="true" />
   </node>
 
-  <!-- 4. Auto-publish AMCL initial pose after 8 seconds -->
   <executable cmd="bash -c 'sleep 8; ros2 topic pub --once /initialpose geometry_msgs/msg/PoseWithCovarianceStamped &quot;{header: {frame_id: map}, pose: {pose: {position: {x: -5.6, y: 17.2, z: 0.0}, orientation: {w: 1.0}}}}&quot;'"
               output="screen" />
 
-  <!-- 5. Start your C++ mission manager after a 12-second delay -->
   <node pkg="warehouse_mission" exec="mission_manager_node" name="mission_manager_node"
-        output="screen" launch-prefix="bash -c 'sleep 12; $0 $@'">
-    <param name="use_sim_time" value="true" />
-  </node>
+      output="screen">
+  <param name="use_sim_time" value="true" />
+  <param from="$(find-pkg-share warehouse_mission)/config/waypoints.yaml" />
+</node>
 </launch>

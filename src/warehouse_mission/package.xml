@@ -4,9 +4,9 @@
 <package format="3">
   <name>warehouse_mission</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Robot visits places and goes home on low battery</description>
   <maintainer email="vaishnavv@todo.todo">vaishnavv</maintainer>
-  <license>TODO: License declaration</license>
+  <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
