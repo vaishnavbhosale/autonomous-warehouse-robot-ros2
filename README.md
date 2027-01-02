@@ -11,6 +11,7 @@ A simulated robot that visits points in a warehouse, returns to its dock when th
 - **Resume after charging:** at 80% or above, it continues from the unfinished waypoint.
 - **Simulated pickup and delivery:** waits 5 seconds to load and deliver (nothing is physically carried).
 - **Retry:** if Nav2 is not ready, or a goal is rejected or fails, it tries again.
+Goals are retried up to 3 times. Dock retries have no limit.
 - **Configurable route:** waypoints are loaded from a YAML file.
 - **Custom simulation:** URDF/Xacro robot with 2D LiDAR and IMU.
 
@@ -76,7 +77,6 @@ Edit `src/warehouse_mission/config/waypoints.yaml`, then build again.
 
 - Simulation only; battery and charging are simulated.
 - The robot does not pick up or carry objects.
-- Retries have no limit.
 - The dock position is written in the code.
 - The initial pose is still sent after a fixed 8 second delay.
 - The IMU is not yet fused with odometry.
